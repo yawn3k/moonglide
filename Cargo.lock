@@ -242,6 +242,7 @@ dependencies = [
 name = "moonglide"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "mlua",
  "mlua-sys",
  "sdl2",

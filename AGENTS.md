@@ -58,7 +58,7 @@ src/
 ├── controller.rs      — SDL controller open/close, poll_buttons/poll_axes/poll_sensors/poll_touchpad (filters the virtual pad)
 ├── lua_coroutines.rs  — PendingThread, execute/poll Lua coroutines
 ├── output_devices.rs  — OutputDevices (mouse+kbd+pad), apply + synchronize
-├── frame_pacer.rs     — FramePacer (drift-compensated sleep at target FPS)
+├── frame_pacer.rs     — FramePacer (drift-compensated sleep + busy-wait tail; frame stats)
 ├── style.rs           — ANSI escape helpers for console output
 ├── output/
 │   ├── mouse_linux.rs    — uinput mouse (relative move, buttons)
@@ -124,7 +124,7 @@ SDL events → ControllerEvent (connect/disconnect only) → match in main loop
                               └───────────────────────────────────────────┘
 ```
 
-Main loop runs at ~1000 Hz with drift-compensated frame pacing (FramePacer). The Lua VM runs on the main thread; only the REPL thread is separate. The `mapper` mutex is locked briefly for button/key state queries, never held across Lua calls.
+Main loop runs at ~1000 Hz with drift-compensated frame pacing (FramePacer). Each frame sleeps until ~150 µs before the deadline, then busy-waits the remainder (~15% of one core) so scheduler wakeup latency can't delay input/output; `PR_SET_TIMERSLACK` is set to 1 ns on Linux so wakeups aren't coalesced. Frame lateness stats print once per second at `log_level >= 1`. The Lua VM runs on the main thread; only the REPL thread is separate. The `mapper` mutex is locked briefly for button/key state queries, never held across Lua calls.
 
 ## Lua DSL Registration (config.rs)
 

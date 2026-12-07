@@ -47,6 +47,12 @@ While it's running, type Lua commands in the terminal (REPL) to adjust on the fl
 
 Press **Ctrl+C** to quit.
 
+Moonglide's loop runs at 1000 Hz and intentionally busy-waits the last ~150 µs
+of each frame (roughly 15% of one CPU core) so input timing stays stable
+when the system is under load. On Linux it also disables kernel timer-slack
+rounding for the loop thread. CPU usage will therefore look higher than a
+simple polling loop — this is by design.
+
 ### Permissions (Linux)
 
 Moonglide writes keyboard, mouse, and virtual controller output through `/dev/uinput`, which is root-only by default. Install the udev rule once:

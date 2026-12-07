@@ -185,8 +185,33 @@ fn handle_btn_up(name: &str, state: &mut OutputState, lua: &Lua, pending: &mut V
 	call_on_btn_up(lua, name, pending);
 }
 
+/// Disable kernel timer-slack rounding for this thread so the 1 kHz loop's
+/// sleeps are not coalesced (unprivileged; Linux only).
+#[cfg(target_os = "linux")]
+fn set_timer_slack() {
+	unsafe {
+		libc::prctl(libc::PR_SET_TIMERSLACK, 1usize, 0usize, 0usize, 0usize);
+	}
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_timer_slack() {}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn timer_slack_is_set() {
+		set_timer_slack();
+		let slack = unsafe { libc::prctl(libc::PR_GET_TIMERSLACK) };
+		assert_eq!(slack, 1);
+	}
+}
+
 fn main() {
 	style::init();
+	set_timer_slack();
 	let config_path = parse_args();
 	let (_sdl, mut event_pump, game_controller_subsys) = init_sdl();
 
