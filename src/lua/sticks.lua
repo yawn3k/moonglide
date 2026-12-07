@@ -75,6 +75,7 @@ local trigger_state = {}
 local trigger_last_time = {}
 local warned_nonuniform = {}
 local warned_undeadzone = {}
+local warned_acceleration = {}
 
 -- stick processing config: global defaults with per-stick overrides.
 -- `sticks = { ... }` (global rebind) deep-merges into the defaults, so
@@ -196,13 +197,36 @@ local function resolve_undeadzone(side)
 	return u
 end
 
-local function apply_undeadzone(x, y, u)
-	if u <= 0 then return x, y end
-	local n = math.sqrt(x * x + y * y)
-	if n <= 0 then return x, y end
-	local n_norm = n / MAX_AXIS
-	local k = (u + n_norm * (1 - u)) / n_norm
-	return x * k, y * k
+-- optional per-stick acceleration: function(magnitude) -> multiplier, applied
+-- to the post-deadzone/post-undeadzone magnitude
+local function resolve_acceleration(side)
+	local fn = stick_cfg(side, "acceleration", nil)
+	if fn == nil then return nil end
+	if type(fn) ~= "function" then
+		if not warned_acceleration[side] then
+			warned_acceleration[side] = true
+			_err(string.format("sticks.%s.acceleration must be a function; ignoring", side))
+		end
+		return nil
+	end
+	return fn
+end
+
+-- virtual stick axis: normalized (nx, ny) -> undeadzone -> acceleration -> axis units
+local function virtual_stick_axis(nx, ny, u, accel)
+	local n = math.sqrt(nx * nx + ny * ny)
+	if n <= 0 then return 0, 0 end
+	local m = n
+	if u > 0 then m = u + n * (1 - u) end
+	if accel then
+		local factor = accel(m)
+		if factor == nil then factor = 1 end
+		-- scale only the portion above the undeadzone so its baseline stays put
+		m = u + (m - u) * factor
+		if m < 0 then m = 0 elseif m > 1 then m = 1 end
+	end
+	local k = m / n * MAX_AXIS
+	return nx * k, ny * k
 end
 
 function process_sticks(which, lx, ly, rx, ry, lt, rt)
@@ -295,10 +319,12 @@ function process_sticks(which, lx, ly, rx, ry, lt, rt)
 	-- virtual mode are present so other modes never clobber explicit pad outputs
 	local pad = {}
 	if mode_l == "virtual" then
-		pad.lx, pad.ly = apply_undeadzone(nl.x * MAX_AXIS, nl.y * MAX_AXIS, resolve_undeadzone("left"))
+		pad.lx, pad.ly = virtual_stick_axis(
+			nl.x, nl.y, resolve_undeadzone("left"), resolve_acceleration("left"))
 	end
 	if mode_r == "virtual" then
-		pad.rx, pad.ry = apply_undeadzone(nr.x * MAX_AXIS, nr.y * MAX_AXIS, resolve_undeadzone("right"))
+		pad.rx, pad.ry = virtual_stick_axis(
+			nr.x, nr.y, resolve_undeadzone("right"), resolve_acceleration("right"))
 	end
 
 	-- trigger processing

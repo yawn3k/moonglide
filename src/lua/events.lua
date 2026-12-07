@@ -312,6 +312,8 @@ function _reset_internals()
 	sticks.inner_deadzone = 0.15
 	sticks.outer_deadzone = 1.0
 	sticks.ring_position = 0.8
+	sticks.undeadzone = 0
+	sticks.acceleration = nil
 	sticks.left = {}
 	sticks.right = {}
 	triggers.mode = "binary"
@@ -320,6 +322,7 @@ function _reset_internals()
 	triggers.right = {}
 	warned_nonuniform = {}
 	warned_undeadzone = {}
+	warned_acceleration = {}
 	update = nil
 	_toggled = {}
 	gyro_reset()

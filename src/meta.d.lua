@@ -301,6 +301,9 @@ double_press_window = 200
 ---@field outer_deadzone? number|number[]
 ---@field ring_position? number
 ---@field undeadzone? number     -- virtual mode: remap normalized output to [undeadzone, 1]
+--- Acceleration: receives the post-deadzone/post-undeadzone magnitude (0–1) and
+--- returns a multiplier for the portion above `undeadzone` (`nil` = 1).
+---@field acceleration? fun(magnitude: number): number
 
 --- Per-stick override table for the left/right stick.
 ---@class sticks_per_stick
@@ -310,6 +313,7 @@ double_press_window = 200
 ---@field outer_deadzone? number|number[]
 ---@field ring_position? number
 ---@field undeadzone? number
+---@field acceleration? fun(magnitude: number): number   -- per-stick override
 
 ---@type sticks_config
 sticks = {

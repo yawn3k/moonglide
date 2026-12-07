@@ -70,7 +70,7 @@ src/
 └── lua/
     ├── tables.lua     — con/key/mouse typed ref tables (incl. touchpad_touch_left/right)
     ├── bindings.lua   — bind.* DSL, press/release/instant/toggle/held/wait
-    ├── sticks.lua     — process_sticks (deadzone, cross-gate, ring, triggers), process_touchpad, cleanup_controller
+    ├── sticks.lua     — process_sticks (deadzone, cross-gate, ring, triggers, virtual axes: undeadzone + acceleration), process_touchpad, cleanup_controller
     ├── gyro.lua       — process_gyro (spaces, fusion, deadzone, calibration), on_sensor_event (fusion, gravity auto-init, bias)
     └── events.lua     — on_btn_down/up/update callbacks (chords, DP, modeshift, etc.)
 ```
@@ -132,7 +132,7 @@ Main loop runs at ~1000 Hz with drift-compensated frame pacing (FramePacer). The
 
 - `con`/`key`/`mouse` typed ref tables (`tables.lua`)
 - `bind.*` DSL, user helpers (`press`, `release`, `instant`, `toggle`, `held`, `wait`) (`bindings.lua`)
-- `process_sticks()` — deadzone, cross-gate, ring, trigger processing, virtual-controller axis forwarding (`sticks.lua`)
+- `process_sticks()` — deadzone, cross-gate, ring, trigger processing, virtual-controller axis forwarding (undeadzone + acceleration) (`sticks.lua`)
 - `process_touchpad()` — touchpad zone button detection (`sticks.lua`)
 - `cleanup_controller()` — stick/trigger/touchpad state cleanup on disconnect (`sticks.lua`)
 - `process_gyro()` — four gyro spaces, deadzone, calibration, enable/disable, acceleration curves (`gyro.lua`)
@@ -201,7 +201,7 @@ Mapper is a thin state machine — press tracking (`is_held`, `held_buttons`), o
 
 See [docs/sticks.md](docs/sticks.md) for stick button names, deadzones, cross-gate detection, ring position, and trigger threshold configuration.
 
-Internally: `process_sticks()` is called every frame in the main loop. It builds the `current` set of directions (cross-gate + ring), compares against `prev`, fires press events for new directions, checks chords/modeshifts, and fires releases for directions no longer in `current`.
+Internally: `process_sticks()` is called every frame in the main loop. It builds the `current` set of directions (cross-gate + ring), compares against `prev`, fires press events for new directions, checks chords/modeshifts, and fires releases for directions no longer in `current`. For virtual sticks it also returns `pad` axes shaped by deadzone → undeadzone (`u + n·(1−u)`) → acceleration (`u + (m−u)·f(m)`), clamped to full deflection.
 
 ## Gyro Processing
 
@@ -290,6 +290,8 @@ Config read by Lua each frame via the `sticks` table (no Rust atomics — just L
 | `sticks.outer_deadzone` | 1.0 | [sticks.md](docs/sticks.md) |
 | `sticks.undeadzone` | 0 | [sticks.md](docs/sticks.md) — virtual mode: remap normalized output to `[undeadzone, 1]` (game deadzone compensation) |
 | `sticks.left.undeadzone` / `sticks.right.undeadzone` | 0 | [sticks.md](docs/sticks.md) — per-stick overrides |
+| `sticks.acceleration` | nil | [sticks.md](docs/sticks.md) — virtual mode: `function(magnitude) -> multiplier`, applied after undeadzone and scaling only the portion above it |
+| `sticks.left.acceleration` / `sticks.right.acceleration` | nil | [sticks.md](docs/sticks.md) — per-stick overrides |
 | `sticks.left.inner_deadzone` | 0.15 | [sticks.md](docs/sticks.md) — left stick override |
 | `sticks.left.outer_deadzone` | 1.0 | [sticks.md](docs/sticks.md) |
 | `sticks.right.inner_deadzone` | 0.15 | [sticks.md](docs/sticks.md) — right stick override |

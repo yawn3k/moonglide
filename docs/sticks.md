@@ -70,6 +70,7 @@ Assigning `sticks = { ... }` deep-merges into the built-in defaults, so partial 
 | `sticks.inner_deadzone` | 0.15 | Fraction of full deflection (0–1). Number = circular deadzone (JSM-style, applied to the stick magnitude); `{h, v}` table = per-axis cross/square. |
 | `sticks.outer_deadzone` | 1.0 | Fraction of full deflection (0–1). Stick at or above this produces full output: full direction in movement mode, full axis value in virtual mode. Beyond it stays full. |
 | `sticks.undeadzone` | 0 | Virtual stick only: remap the normalized output to `[undeadzone, 1]` to skip a game's built-in deadzone (0–0.99; values are clamped with an error). |
+| `sticks.acceleration` | nil | Virtual stick only: function `(magnitude) -> multiplier` applied after the undeadzone remap. It scales only the portion above `undeadzone`; the result is clamped to full deflection. See [acceleration notes](#acceleration-notes). |
 | `sticks.left.diagonal_angle` | 22.5 | Left stick override. |
 | `sticks.left.inner_deadzone` | 0.15 | Left stick override. |
 | `sticks.left.outer_deadzone` | 1.0 | Left stick override. |
@@ -77,6 +78,7 @@ Assigning `sticks = { ... }` deep-merges into the built-in defaults, so partial 
 | `sticks.right.inner_deadzone` | 0.15 | Right stick override. |
 | `sticks.right.outer_deadzone` | 1.0 | Right stick override. |
 | `sticks.left.undeadzone` / `sticks.right.undeadzone` | 0 | Per-stick undeadzone override. |
+| `sticks.left.acceleration` / `sticks.right.acceleration` | nil | Per-stick acceleration override. |
 
 ### Processing
 
@@ -134,6 +136,7 @@ In `"virtual"` mode:
 - The stick is forwarded as a **deadzone-normalized** analog value: the same inner/outer deadzone processing as movement mode, scaled to the virtual controller's axis range (`outer_deadzone` = full axis). Y is forwarded as up = positive.
 - **Non-uniform deadzones** (`{h, v}`) are not supported for forwarding: a warning is printed once and the first (horizontal) value is used as a scalar deadzone.
 - **Undeadzone** pre-compensates a game's built-in deadzone: the normalized magnitude `n` is forwarded as `u + n × (1 − u)`, so a game deadzone of `u` is skipped. At rest the stick stays centered (no direction); the first movement past your deadzone jumps to ≈ `u`. Values above 0.99 are clamped with an error message.
+- **Acceleration** is an optional function `(magnitude) -> multiplier` that runs **after** the undeadzone remap — with `undeadzone = 0.5` its input starts at 0.5 instead of 0. It scales only the portion above the undeadzone (`out = u + (m − u) × multiplier`), so the baseline stays at `u` and the curve shapes the movement above it. The multiplier is applied radially (direction preserved) and the result is clamped to full deflection. Its input units are 0–1, not the gyro curve units.
 
 ```lua
 sticks.left.mode = "virtual"
@@ -147,6 +150,32 @@ Compensate for a game that applies a 0.25 deadzone of its own:
 sticks.right.mode = "virtual"
 sticks.right.undeadzone = 0.25
 ```
+
+Shape the response with a custom function (input and output are 0–1):
+
+```lua
+sticks.right.acceleration = function(magnitude)
+    return 0.6 + 0.4 * magnitude   -- finer near the deadzone, full at full tilt
+end
+```
+
+Combine both — skip a game's 0.25 deadzone, then shape the growth above it
+(the undeadzone baseline is preserved):
+
+```lua
+sticks.right.mode = "virtual"
+sticks.right.undeadzone = 0.25
+sticks.right.acceleration = function(magnitude)
+    return 0.8 + 0.2 * magnitude
+end
+```
+
+#### Acceleration notes
+
+- The function is called **once per stick per frame**, only for `virtual` sticks, and only while the stick is outside the deadzone — it is never called at rest.
+- A non-function value is reported once and ignored (no acceleration).
+- Returning `nil` is treated as a multiplier of `1`; any other return value must be a number.
+- The input is the post-deadzone/post-undeadzone magnitude (0–1). Don't pass the gyro curve helpers (`curve.precision` / `curve.linear`) directly — their thresholds are in deg/s (defaults 5 and 20), which is the wrong scale for sticks.
 
 ## Ring buttons
 
