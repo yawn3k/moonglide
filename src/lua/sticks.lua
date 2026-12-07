@@ -74,6 +74,7 @@ local stick_state = {}
 local trigger_state = {}
 local trigger_last_time = {}
 local warned_nonuniform = {}
+local warned_undeadzone = {}
 
 -- stick processing config: global defaults with per-stick overrides.
 -- `sticks = { ... }` (global rebind) deep-merges into the defaults, so
@@ -86,6 +87,7 @@ local default_sticks = {
 	inner_deadzone = 0.15,
 	outer_deadzone = 1.0,
 	ring_position = 0.8,
+	undeadzone = 0,
 	left = {},
 	right = {},
 }
@@ -140,6 +142,8 @@ local DEFAULT_DIAGONAL_ANGLE = 22.5
 local DEFAULT_INNER_DEADZONE = 0.15
 local DEFAULT_OUTER_DEADZONE = 1.0
 local DEFAULT_RING_POSITION = 0.8
+local DEFAULT_UNDEADZONE = 0
+local MAX_UNDEADZONE = 0.99
 
 -- resolve a stick setting: per-stick override -> global -> default
 local function stick_cfg(which, field, default)
@@ -159,6 +163,46 @@ local function trigger_cfg(which, field, default)
 	v = triggers[field]
 	if v ~= nil then return v end
 	return default
+end
+
+-- virtual stick output can pre-compensate a game's built-in deadzone: the
+-- normalized magnitude [0, 1] is remapped to [undeadzone, 1] with
+-- `u + n * (1 - u)`, so a game deadzone of `u` is skipped.
+local function resolve_undeadzone(side)
+	local raw = stick_cfg(side, "undeadzone", DEFAULT_UNDEADZONE)
+	local u = tonumber(raw)
+	if not u then
+		if not warned_undeadzone[side] then
+			warned_undeadzone[side] = true
+			_err(string.format("sticks.%s.undeadzone %s is not a number; using 0", side, tostring(raw)))
+		end
+		return 0
+	end
+	if u < 0 then
+		if not warned_undeadzone[side] then
+			warned_undeadzone[side] = true
+			_err(string.format("sticks.%s.undeadzone %s is out of range (0..%.2f); clamping to 0",
+				side, tostring(raw), MAX_UNDEADZONE))
+		end
+		return 0
+	elseif u > MAX_UNDEADZONE then
+		if not warned_undeadzone[side] then
+			warned_undeadzone[side] = true
+			_err(string.format("sticks.%s.undeadzone %s is out of range (0..%.2f); clamping to %.2f",
+				side, tostring(raw), MAX_UNDEADZONE, MAX_UNDEADZONE))
+		end
+		return MAX_UNDEADZONE
+	end
+	return u
+end
+
+local function apply_undeadzone(x, y, u)
+	if u <= 0 then return x, y end
+	local n = math.sqrt(x * x + y * y)
+	if n <= 0 then return x, y end
+	local n_norm = n / MAX_AXIS
+	local k = (u + n_norm * (1 - u)) / n_norm
+	return x * k, y * k
 end
 
 function process_sticks(which, lx, ly, rx, ry, lt, rt)
@@ -251,12 +295,10 @@ function process_sticks(which, lx, ly, rx, ry, lt, rt)
 	-- virtual mode are present so other modes never clobber explicit pad outputs
 	local pad = {}
 	if mode_l == "virtual" then
-		pad.lx = nl.x * MAX_AXIS
-		pad.ly = nl.y * MAX_AXIS
+		pad.lx, pad.ly = apply_undeadzone(nl.x * MAX_AXIS, nl.y * MAX_AXIS, resolve_undeadzone("left"))
 	end
 	if mode_r == "virtual" then
-		pad.rx = nr.x * MAX_AXIS
-		pad.ry = nr.y * MAX_AXIS
+		pad.rx, pad.ry = apply_undeadzone(nr.x * MAX_AXIS, nr.y * MAX_AXIS, resolve_undeadzone("right"))
 	end
 
 	-- trigger processing

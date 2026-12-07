@@ -300,6 +300,7 @@ double_press_window = 200
 ---@field inner_deadzone? number|number[]
 ---@field outer_deadzone? number|number[]
 ---@field ring_position? number
+---@field undeadzone? number     -- virtual mode: remap normalized output to [undeadzone, 1]
 
 --- Per-stick override table for the left/right stick.
 ---@class sticks_per_stick
@@ -308,6 +309,7 @@ double_press_window = 200
 ---@field inner_deadzone? number|number[]
 ---@field outer_deadzone? number|number[]
 ---@field ring_position? number
+---@field undeadzone? number
 
 ---@type sticks_config
 sticks = {
@@ -316,6 +318,7 @@ sticks = {
 	inner_deadzone = 0.15,
 	outer_deadzone = 1.0,
 	ring_position = 0.8,
+	undeadzone = 0,
 	left = {},
 	right = {},
 }

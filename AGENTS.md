@@ -288,6 +288,8 @@ Config read by Lua each frame via the `sticks` table (no Rust atomics — just L
 | `double_press_window` | 200 | [bindings.md](docs/bindings.md) |
 | `sticks.inner_deadzone` | 0.15 | [sticks.md](docs/sticks.md) — scalar (circular) or `{h, v}` (cross/square) |
 | `sticks.outer_deadzone` | 1.0 | [sticks.md](docs/sticks.md) |
+| `sticks.undeadzone` | 0 | [sticks.md](docs/sticks.md) — virtual mode: remap normalized output to `[undeadzone, 1]` (game deadzone compensation) |
+| `sticks.left.undeadzone` / `sticks.right.undeadzone` | 0 | [sticks.md](docs/sticks.md) — per-stick overrides |
 | `sticks.left.inner_deadzone` | 0.15 | [sticks.md](docs/sticks.md) — left stick override |
 | `sticks.left.outer_deadzone` | 1.0 | [sticks.md](docs/sticks.md) |
 | `sticks.right.inner_deadzone` | 0.15 | [sticks.md](docs/sticks.md) — right stick override |

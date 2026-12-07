@@ -319,6 +319,7 @@ function _reset_internals()
 	triggers.left = {}
 	triggers.right = {}
 	warned_nonuniform = {}
+	warned_undeadzone = {}
 	update = nil
 	_toggled = {}
 	gyro_reset()

@@ -46,6 +46,7 @@ After each REPL command, the following globals are re-read and applied immediate
 - `instant_press_time`
 - `double_press_window`
 - `sticks.mode`, `sticks.left.mode`, `sticks.right.mode`
+- `sticks.undeadzone`, `sticks.left.undeadzone`, `sticks.right.undeadzone`
 - `sticks.inner_deadzone`, `sticks.outer_deadzone`
 - `sticks.left.inner_deadzone`, `sticks.left.outer_deadzone`
 - `sticks.right.inner_deadzone`, `sticks.right.outer_deadzone`

@@ -69,12 +69,14 @@ Assigning `sticks = { ... }` deep-merges into the built-in defaults, so partial 
 | `sticks.diagonal_angle` | 22.5 | Half-angle (degrees) of the diagonal band. Lower = diagonals require a steeper tilt. |
 | `sticks.inner_deadzone` | 0.15 | Fraction of full deflection (0–1). Number = circular deadzone (JSM-style, applied to the stick magnitude); `{h, v}` table = per-axis cross/square. |
 | `sticks.outer_deadzone` | 1.0 | Fraction of full deflection (0–1). Stick at or above this produces full output: full direction in movement mode, full axis value in virtual mode. Beyond it stays full. |
+| `sticks.undeadzone` | 0 | Virtual stick only: remap the normalized output to `[undeadzone, 1]` to skip a game's built-in deadzone (0–0.99; values are clamped with an error). |
 | `sticks.left.diagonal_angle` | 22.5 | Left stick override. |
 | `sticks.left.inner_deadzone` | 0.15 | Left stick override. |
 | `sticks.left.outer_deadzone` | 1.0 | Left stick override. |
 | `sticks.right.diagonal_angle` | 22.5 | Right stick override. |
 | `sticks.right.inner_deadzone` | 0.15 | Right stick override. |
 | `sticks.right.outer_deadzone` | 1.0 | Right stick override. |
+| `sticks.left.undeadzone` / `sticks.right.undeadzone` | 0 | Per-stick undeadzone override. |
 
 ### Processing
 
@@ -131,11 +133,19 @@ In `"virtual"` mode:
 - **Ring buttons still fire** (`con.left_ring_inner` / `con.left_ring_outer` etc.), so ring bindings such as autosprint keep working.
 - The stick is forwarded as a **deadzone-normalized** analog value: the same inner/outer deadzone processing as movement mode, scaled to the virtual controller's axis range (`outer_deadzone` = full axis). Y is forwarded as up = positive.
 - **Non-uniform deadzones** (`{h, v}`) are not supported for forwarding: a warning is printed once and the first (horizontal) value is used as a scalar deadzone.
+- **Undeadzone** pre-compensates a game's built-in deadzone: the normalized magnitude `n` is forwarded as `u + n × (1 − u)`, so a game deadzone of `u` is skipped. At rest the stick stays centered (no direction); the first movement past your deadzone jumps to ≈ `u`. Values above 0.99 are clamped with an error message.
 
 ```lua
 sticks.left.mode = "virtual"
 sticks.left.inner_deadzone = 0.05
 sticks.left.outer_deadzone = 1.0
+```
+
+Compensate for a game that applies a 0.25 deadzone of its own:
+
+```lua
+sticks.right.mode = "virtual"
+sticks.right.undeadzone = 0.25
 ```
 
 ## Ring buttons
