@@ -42,6 +42,27 @@ Standard SDL gamepad button names (via `con` table):
 
 Unrecognized SDL button indices produce `unknown_N` names (use as string literals).
 
+## Virtual controller outputs
+
+The same `con.*` names double as outputs for the virtual Xbox 360 controller
+(Linux only). Used as an **action**, they target the virtual pad instead of
+the keyboard/mouse:
+
+```lua
+bind.press(con.x, con.b)      -- physical X holds virtual B
+bind.press(con.a, key.space)  -- keyboard output is unchanged
+```
+
+Valid outputs: `a`, `b`, `x`, `y`, `dpad_up` / `dpad_down` / `dpad_left` /
+`dpad_right`, `left_shoulder`, `right_shoulder`, `left_stick` / `right_stick`
+(clicks), `start`, `back`, `guide`, and `left_trigger` / `right_trigger`
+(digital: press = fully pressed axis).
+
+Input-only (ignored as outputs): stick directions (`left_stick_up` etc.),
+rings, touchpad, paddles, and `misc_1`.
+
+See [bindings.md](bindings.md#virtual-controller-output).
+
 ## Stick virtual buttons (via `con`)
 
 | Field | Description |

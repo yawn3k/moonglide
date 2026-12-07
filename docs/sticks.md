@@ -63,10 +63,12 @@ Assigning `sticks = { ... }` deep-merges into the built-in defaults, so partial 
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `sticks.mode` | `"movement"` | Stick processing mode. |
+| `sticks.mode` | `"movement"` | Stick processing mode: `"movement"` (direction buttons + rings) or `"virtual"` (forward the stick to the virtual controller). |
+| `sticks.left.mode` | `"movement"` | Left stick override: `"movement"` or `"virtual"`. |
+| `sticks.right.mode` | `"movement"` | Right stick override: `"movement"` or `"virtual"`. |
 | `sticks.diagonal_angle` | 22.5 | Half-angle (degrees) of the diagonal band. Lower = diagonals require a steeper tilt. |
 | `sticks.inner_deadzone` | 0.15 | Fraction of full deflection (0–1). Number = circular deadzone (JSM-style, applied to the stick magnitude); `{h, v}` table = per-axis cross/square. |
-| `sticks.outer_deadzone` | 1.0 | Fraction of full deflection (0–1). Stick at or above this produces full direction. |
+| `sticks.outer_deadzone` | 1.0 | Fraction of full deflection (0–1). Stick at or above this produces full output: full direction in movement mode, full axis value in virtual mode. Beyond it stays full. |
 | `sticks.left.diagonal_angle` | 22.5 | Left stick override. |
 | `sticks.left.inner_deadzone` | 0.15 | Left stick override. |
 | `sticks.left.outer_deadzone` | 1.0 | Left stick override. |
@@ -113,6 +115,29 @@ sticks.diagonal_angle = 12   -- UP/DOWN only joins at ≥33° tilt
 
 With `12`, a strafe tilted 26° fires pure `left_stick_left`; only deliberate 33°+ tilts produce `left_stick_left` + `left_stick_up`. The default `22.5` matches the original behavior. The angle is measured on the deadzone-processed position: the circular (scalar) deadzone preserves the stick angle, so it maps 1:1 to the raw tilt, while a per-axis table's rescale shifts angles, so the effective diagonal threshold moves slightly with the `{h, v}` values.
 
+## Virtual stick mode
+
+Set a stick's mode to `"virtual"` to forward its position to the virtual controller (Linux only):
+
+```lua
+sticks.mode = "virtual"        -- both sticks
+sticks.left.mode = "virtual"   -- or per stick
+sticks.right.mode = "movement" -- the other keeps direction buttons
+```
+
+In `"virtual"` mode:
+
+- **No cross-gate direction buttons** are produced for that stick.
+- **Ring buttons still fire** (`con.left_ring_inner` / `con.left_ring_outer` etc.), so ring bindings such as autosprint keep working.
+- The stick is forwarded as a **deadzone-normalized** analog value: the same inner/outer deadzone processing as movement mode, scaled to the virtual controller's axis range (`outer_deadzone` = full axis). Y is forwarded as up = positive.
+- **Non-uniform deadzones** (`{h, v}`) are not supported for forwarding: a warning is printed once and the first (horizontal) value is used as a scalar deadzone.
+
+```lua
+sticks.left.mode = "virtual"
+sticks.left.inner_deadzone = 0.05
+sticks.left.outer_deadzone = 1.0
+```
+
 ## Ring buttons
 
 Ring buttons are virtual buttons based on stick deflection. The ring radius is the physical `sqrt(x² + y²)` in 0–1 measured from raw (pre-deadzone) values, so the threshold compares against the stick's actual position regardless of the deadzone shape. However, no ring button fires until the stick is pushed past the deadzone — a stick resting inside the deadzone produces no ring state.
@@ -142,17 +167,40 @@ The ring is suppressed while the stick is inside the deadzone (deadzone-processe
 
 ## Triggers
 
-Analog triggers can act as digital buttons via the trigger threshold.
+Analog triggers can act as digital buttons via a threshold, or be forwarded
+analog to the virtual controller.
 
-### Trigger threshold
+### Trigger configuration
+
+```lua
+triggers = {
+	mode = "binary",       -- "binary" (default) or "virtual"
+	threshold = 3000,      -- axis value (0–32767) that counts as pressed
+	left = {},             -- per-trigger overrides
+	right = {},
+}
+```
+
+The old global `trigger_threshold` was replaced by `triggers.threshold` — update
+configs that still set it.
+
+Per-trigger settings fall back to the global value, like `sticks`:
+
+```lua
+triggers.left.mode = "virtual"    -- only the left trigger forwards analog
+triggers.right.threshold = 1000   -- right trigger presses earlier
+```
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `trigger_threshold` | 3000 | Axis value (0–32767) that must be exceeded to count as "pressed" |
+| `triggers.mode` | `"binary"` | `"binary"` = digital press/release at the threshold; `"virtual"` = forward the analog value to the virtual controller (Linux only) and emit no press events. |
+| `triggers.threshold` | 3000 | Axis value (0–32767) that must be exceeded to count as "pressed" in binary mode. |
+| `triggers.left.mode` / `triggers.right.mode` | — | Per-trigger mode override. |
+| `triggers.left.threshold` / `triggers.right.threshold` | — | Per-trigger threshold override. |
 
-```lua
-trigger_threshold = 5000   -- require deeper press
-```
+In `"virtual"` mode the trigger value is forwarded as 0–255 (the virtual
+controller's trigger range); it produces no `con.left_trigger` /
+`con.right_trigger` press events.
 
 ### Usage
 
@@ -169,7 +217,7 @@ bind.release(con.left_trigger, function()
 end)
 ```
 
-With `trigger_threshold = 3000`, the trigger must be pressed past ~9% (3000/32767) to activate. Increase the threshold for a stiffer activation point.
+With `triggers.threshold = 3000`, the trigger must be pressed past ~9% (3000/32767) to activate. Increase the threshold for a stiffer activation point.
 
 ## Touchpad
 

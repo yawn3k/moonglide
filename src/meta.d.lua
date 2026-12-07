@@ -218,20 +218,22 @@ function wait(seconds) end
 ---@param msg string
 function log(level, msg) end
 
---- Hold a key down while the binding button is held.
+--- Hold an output down while the binding button is held.
+--- A `key`/`mouse` ref presses a keyboard/mouse output; a `con` ref presses
+--- the matching virtual controller button (Linux only).
 ---@param key string
 function press(key) end
 
---- Tap a key (press then release).
+--- Tap an output (press then release).
 ---@param key string
 ---@param opts? {press_time?: integer}
 function instant(key, opts) end
 
---- Release a previously pressed key.
+--- Release a previously pressed output.
 ---@param key string
 function release(key) end
 
---- Toggle a key between held and released.
+--- Toggle an output between held and released.
 ---@param key string
 function toggle(key) end
 
@@ -293,7 +295,7 @@ double_press_window = 200
 
 --- Stick processing configuration: global defaults with per-stick overrides.
 ---@class sticks_config
----@field mode? string             -- stick mode (default "movement")
+---@field mode? string             -- "movement" (default) or "virtual" (forward to the virtual controller)
 ---@field diagonal_angle? number
 ---@field inner_deadzone? number|number[]
 ---@field outer_deadzone? number|number[]
@@ -314,6 +316,26 @@ sticks = {
 	inner_deadzone = 0.15,
 	outer_deadzone = 1.0,
 	ring_position = 0.8,
+	left = {},
+	right = {},
+}
+
+--- Per-trigger override table for the left/right trigger.
+---@class triggers_per_trigger
+---@field mode? string          -- "binary" or "virtual"
+---@field threshold? integer
+
+--- Trigger processing configuration: global defaults with per-trigger overrides.
+---@class triggers_config
+---@field mode? string                   -- "binary" (default) or "virtual" (forward analog to the virtual controller)
+---@field threshold? integer             -- axis value that counts as pressed (binary mode)
+---@field left? triggers_per_trigger
+---@field right? triggers_per_trigger
+
+---@type triggers_config
+triggers = {
+	mode = "binary",
+	threshold = 3000,
 	left = {},
 	right = {},
 }
@@ -357,13 +379,16 @@ _orientation = {}
 ---@class frame_events
 ---@field pressed string[]
 ---@field released string[]
+---@field pad? { lx?: number, ly?: number, rx?: number, ry?: number, lt?: number, rt?: number }
 
 --- Per-frame stick, ring, and trigger processing for one controller.
+--- `movement` sticks emit direction/ring buttons; `virtual` sticks forward their
+--- deadzone-processed axis to the virtual controller (rings still fire, no cross-gate).
 ---@param which integer controller instance id
 ---@param lx number left stick X (raw axis value)
----@param ly number left stick Y (raw axis value)
+---@param ly number left stick Y (raw axis value, positive = up)
 ---@param rx number right stick X (raw axis value)
----@param ry number right stick Y (raw axis value)
+---@param ry number right stick Y (raw axis value, positive = up)
 ---@param lt number left trigger (raw axis value)
 ---@param rt number right trigger (raw axis value)
 ---@return frame_events

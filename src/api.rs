@@ -111,6 +111,18 @@ pub fn register_api(lua: &Lua, mapper: &Arc<Mutex<Mapper>>) {
 
 	lua.globals()
 		.set(
+			"_warn",
+			lua.clone()
+				.create_function(|_, msg: String| -> mlua::Result<()> {
+					eprintln!("{}", style::warn(&msg));
+					Ok(())
+				})
+				.unwrap(),
+		)
+		.unwrap();
+
+	lua.globals()
+		.set(
 			"_progress",
 			lua.clone()
 				.create_function(|_, msg: String| -> mlua::Result<()> {

@@ -41,15 +41,17 @@ While Moonglide is running, type Lua expressions at the terminal. Each expressio
 After each REPL command, the following globals are re-read and applied immediately:
 
 - `log_level`
-- `trigger_threshold`
+- `triggers.mode`, `triggers.threshold`
+- `triggers.left.*`, `triggers.right.*`
 - `instant_press_time`
 - `double_press_window`
+- `sticks.mode`, `sticks.left.mode`, `sticks.right.mode`
 - `sticks.inner_deadzone`, `sticks.outer_deadzone`
 - `sticks.left.inner_deadzone`, `sticks.left.outer_deadzone`
 - `sticks.right.inner_deadzone`, `sticks.right.outer_deadzone`
 - `sticks.diagonal_angle`
 - `sticks.left.diagonal_angle`, `sticks.right.diagonal_angle`
-- `sticks.left.ring_position`, `sticks.right.ring_position`
+- `sticks.ring_position`, `sticks.left.ring_position`, `sticks.right.ring_position`
 - Any `bind.*` calls
 - `reset()`, `reload()`, `gyro_*` calls
 
@@ -59,7 +61,7 @@ Only `hold_press_time` is read at config load only (not re-read from REPL).
 
 | Command | Effect |
 |---------|--------|
-| `reset()` | Clear all bindings, gyro state, stick state, config globals; release all held keys. Gyro calibration bias (`_gyro_bias_x/y/z`) is preserved — use `gyro_calibrate_reset()` to clear it. Cached modules are dropped so `require()` re-executes plugins; plugins can register `on_reset(fn)` hooks that run after the core + DSL restore. |
+| `reset()` | Clear all bindings, gyro state, stick state, trigger state, config globals; release all held keys. Gyro calibration bias (`_gyro_bias_x/y/z`) is preserved — use `gyro_calibrate_reset()` to clear it. Cached modules are dropped so `require()` re-executes plugins; plugins can register `on_reset(fn)` hooks that run after the core + DSL restore. |
 | `reload()` | Same as `reset()`, then re-load the CLI config file from disk |
 | `gyro_enable()` / `gyro_disable()` | Toggle gyro on/off |
 | `gyro_calibrate_start()` / `gyro_calibrate_stop()` | Run gyro bias calibration |
@@ -86,7 +88,7 @@ return {
 ## `reset()` — resetting to defaults
 
 ```lua
-reset()         -- clears all bindings, gyro, sticks, config globals; releases all held keys
+reset()         -- clears all bindings, gyro, sticks, triggers, config globals; releases all held keys
 ```
 
 Clears everything set by the config back to defaults. Used from the REPL to load a different config:

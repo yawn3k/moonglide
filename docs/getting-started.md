@@ -49,7 +49,7 @@ Press **Ctrl+C** to quit.
 
 ### Permissions (Linux)
 
-Moonglide writes keyboard/mouse input through `/dev/uinput`, which is root-only by default. Install the udev rule once:
+Moonglide writes keyboard, mouse, and virtual controller output through `/dev/uinput`, which is root-only by default. Install the udev rule once:
 
 ```bash
 sudo moonglide --gen-udev    # installs rule, reloads udev, adds your user to "input"
@@ -97,12 +97,12 @@ cargo run --release -- ./config.lua
 
 On Windows, Moonglide uses `SendInput` for mouse and keyboard output (no driver
 needed) and compiles Lua 5.4 from source. No system-wide dependencies beyond
-the prerequisites above.
+the prerequisites above. Virtual controller is Linux only for now.
 
 ## Planned Features
 
 - Analog stick to mouse
-- Virtual controller
+- Virtual controller on Windows
 - REPL improvements
 - Flick stick
 - Compensate for windows pointer speed

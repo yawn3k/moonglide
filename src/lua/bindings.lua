@@ -21,14 +21,23 @@ local function ref_val(v)
 	return v
 end
 
+-- Output dispatch: a `con` ref used as an action targets the virtual controller
+-- ("pad:" namespace), every other ref is a keyboard/mouse output as before.
+local function output_name(v)
+	if type(v) == "table" and v.__kind == "ref" and v.src == "con" then
+		return "pad:" .. v.val
+	end
+	return ref_val(v)
+end
+
 local function wrap_action(action, mode)
 	if action == nil then error("bind.*: action is nil", 2) end
 	if type(action) == "function" then return action end
-	local v = ref_val(action)
+	if ref_val(action) == nil then error("bind.*: action resolves to nil", 2) end
 	if mode == "instant" then
-		return function() instant(v) end
+		return function() instant(action) end
 	end
-	return function() press(v) end
+	return function() press(action) end
 end
 
 local function extract_action(action) return wrap_action(action, "press") end
@@ -104,7 +113,7 @@ end
 -- ── user-facing helpers ──
 
 function press(key)
-	local raw = ref_val(key)
+	local raw = output_name(key)
 	_press_key(raw)
 	local btn = _current_btn
 	if btn == "__frame__" then
@@ -117,7 +126,7 @@ function press(key)
 end
 
 function release(key)
-	local raw = ref_val(key)
+	local raw = output_name(key)
 	_release_key(raw)
 	local btn = _current_btn
 	if btn and held_mapping[btn] then
@@ -126,7 +135,7 @@ function release(key)
 end
 
 function instant(key, opts)
-	local raw = ref_val(key)
+	local raw = output_name(key)
 	_release_key(raw)
 	_press_key(raw)
 	local delay = (opts and opts.press_time) or (instant_press_time or 40)
@@ -134,7 +143,7 @@ function instant(key, opts)
 end
 
 function toggle(key)
-	local raw = ref_val(key)
+	local raw = output_name(key)
 	if _toggled[raw] then
 		_toggled[raw] = nil
 		_release_key(raw)

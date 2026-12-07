@@ -308,13 +308,17 @@ function _reset_internals()
 	hold_press_time = 400
 	double_press_window = 200
 	sticks.mode = "movement"
-	trigger_threshold = 3000
 	sticks.diagonal_angle = 22.5
 	sticks.inner_deadzone = 0.15
 	sticks.outer_deadzone = 1.0
 	sticks.ring_position = 0.8
 	sticks.left = {}
 	sticks.right = {}
+	triggers.mode = "binary"
+	triggers.threshold = 3000
+	triggers.left = {}
+	triggers.right = {}
+	warned_nonuniform = {}
 	update = nil
 	_toggled = {}
 	gyro_reset()

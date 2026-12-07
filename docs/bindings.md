@@ -143,9 +143,43 @@ String shorthand auto-wraps as `press(...)`:
 bind.modeshift({con.left_shoulder}, con.x, key.f)  -- same as → function() press(key.f) end
 ```
 
+## Virtual controller output
+
+On Linux, a virtual Xbox 360 controller is created at startup. Games and SDL
+see it as an Xbox 360 controller; its raw evdev name is `Moonglide Controller`
+(visible in tools like `evtest`). It is **Linux only** — on Windows the
+bindings compile but the virtual pad is unavailable — and rumble/force feedback
+is not implemented yet.
+
+A `con.*` ref used as an **action** targets that controller instead of the
+keyboard/mouse:
+
+```lua
+bind.press(con.x, con.b)          -- physical X holds virtual B
+bind.tap(con.b, con.a)            -- physical B taps virtual A
+bind.press(con.a, function()
+    press(con.left_shoulder)      -- same dispatch inside callbacks
+end)
+```
+
+This works anywhere an action is accepted: `bind.press`, `bind.release`,
+`bind.tap`, `bind.hold`, `bind.double_press`, `bind.chord`, `bind.modeshift`,
+and the `press` / `release` / `instant` / `toggle` helpers.
+
+Available outputs are the Xbox 360 controls: `a`, `b`, `x`, `y`,
+`left_shoulder`, `right_shoulder`, `left_trigger`, `right_trigger` (digital:
+press = fully pressed axis), `back`, `start`, `guide`, `left_stick`,
+`right_stick` (stick clicks), and `dpad_up` / `dpad_down` / `dpad_left` /
+`dpad_right`. Everything else on the input side — stick directions, rings,
+touchpad, paddles, `misc_1` — is input-only and is ignored as an output.
+
+Sticks and triggers can also be forwarded continuously via
+`sticks.<side>.mode = "virtual"` and `triggers.<side>.mode = "virtual"` — see
+[sticks.md](sticks.md).
+
 ## Action helpers
 
-Helpers callable inside binding callbacks to manipulate keyboard and mouse output.
+Helpers callable inside binding callbacks to manipulate keyboard, mouse, and virtual controller output.
 
 Inside any callback, the read-only variable `_current_btn` holds the button name that triggered the binding:
 

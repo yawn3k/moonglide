@@ -22,6 +22,7 @@ use lua_coroutines::{call_on_btn_down, call_on_btn_up, poll_pending_threads, res
 use mapping::Mapper;
 use output::keyboard::VirtualKeyboard;
 use output::mouse::VirtualMouse;
+use output::pad::VirtualPad;
 use output_devices::OutputDevices;
 
 pub(crate) static LOG_LEVEL: AtomicU8 = AtomicU8::new(0);
@@ -209,6 +210,13 @@ fn main() {
 			None
 		}
 	};
+	let pad = match VirtualPad::new() {
+		Ok(p) => Some(p),
+		Err(e) => {
+			eprintln!("{}", style::err(&format!("virtual controller unavailable: {e}")));
+			None
+		}
+	};
 	if mouse.is_none() && kbd.is_none() {
 		eprintln!("{}", style::err("no output devices available — bindings will have no effect"));
 	}
@@ -220,7 +228,7 @@ fn main() {
 	load_globals(&lua);
 
 	let mut state = OutputState {
-		dev: OutputDevices { mouse, kbd },
+		dev: OutputDevices { mouse, kbd, pad, pad_last: [None; 6] },
 		mapper,
 		axis_state: HashMap::new(),
 		prev_buttons: HashMap::new(),
@@ -348,6 +356,7 @@ fn main() {
 		}
 
 		// ── process stick directions ──
+		let mut pad_axes_set = false;
 		if let Ok(on_sticks) = lua.globals().get::<mlua::Function>("process_sticks") {
 			for (which, axes) in state.axis_state.iter() {
 				let lx = axes[0] as f64;
@@ -370,10 +379,22 @@ fn main() {
 								call_on_btn_up(&lua, dir, &mut pending);
 							}
 						}
+						if let Ok(pad) = result.get::<mlua::Table>("pad") {
+							let axis = |k: &str| pad.get::<Option<f64>>(k).unwrap_or(None);
+							state.dev.set_pad_axes(
+								axis("lx"), axis("ly"), axis("rx"), axis("ry"),
+								axis("lt"), axis("rt"),
+							);
+							pad_axes_set = true;
+						}
 					}
 					Err(e) => style::err_once("process_sticks", &format!("process_sticks error: {e}")),
 				}
 			}
+		}
+		if !pad_axes_set {
+			// no controller reported this frame: zero any forwarded axes once
+			state.dev.set_pad_axes(None, None, None, None, None, None);
 		}
 
 		// ── process touchpad zones ──

@@ -54,17 +54,19 @@ src/
 ├── main.rs            — SDL init, event loop, Lua config load, per-controller poll loop
 ├── config.rs          — loads Lua scripts (tables/bindings/sticks/gyro/events)
 ├── api.rs             — Lua ↔ Rust glue functions (_press_key, _is_held, log, etc.)
-├── mapping.rs         — Mapper: button/axis state → active keyboard/mouse output
-├── controller.rs      — SDL controller open/close, poll_buttons/poll_axes/poll_sensors/poll_touchpad
+├── mapping.rs         — Mapper: button/axis state → active output actions
+├── controller.rs      — SDL controller open/close, poll_buttons/poll_axes/poll_sensors/poll_touchpad (filters the virtual pad)
 ├── lua_coroutines.rs  — PendingThread, execute/poll Lua coroutines
-├── output_devices.rs  — OutputDevices (mouse+kbd), apply + synchronize
+├── output_devices.rs  — OutputDevices (mouse+kbd+pad), apply + synchronize
 ├── frame_pacer.rs     — FramePacer (drift-compensated sleep at target FPS)
 ├── style.rs           — ANSI escape helpers for console output
 ├── output/
 │   ├── mouse_linux.rs    — uinput mouse (relative move, buttons)
 │   ├── mouse_windows.rs  — SendInput mouse (relative move, buttons)
 │   ├── keyboard_linux.rs — uinput keyboard (key map from match fn)
-│   └── keyboard_windows.rs — SendInput keyboard (key map from match fn)
+│   ├── keyboard_windows.rs — SendInput keyboard (key map from match fn)
+│   ├── pad_linux.rs      — uinput virtual Xbox 360 controller
+│   └── pad_windows.rs    — no-op stub (virtual pad is Linux-only)
 └── lua/
     ├── tables.lua     — con/key/mouse typed ref tables (incl. touchpad_touch_left/right)
     ├── bindings.lua   — bind.* DSL, press/release/instant/toggle/held/wait
@@ -108,7 +110,7 @@ SDL events → ControllerEvent (connect/disconnect only) → match in main loop
                                                                      ▼
                               ┌───────────────────────────────────────────┐
                               │  process_sticks (Lua → pressed/released   │
-                              │    events → btn_down/btn_up)              │
+                              │    events → btn_down/btn_up; pad axes)    │
                               ├───────────────────────────────────────────┤
                               │  process_touchpad (Lua → pressed/released │
                               │    events → btn_down/btn_up)              │
@@ -130,7 +132,7 @@ Main loop runs at ~1000 Hz with drift-compensated frame pacing (FramePacer). The
 
 - `con`/`key`/`mouse` typed ref tables (`tables.lua`)
 - `bind.*` DSL, user helpers (`press`, `release`, `instant`, `toggle`, `held`, `wait`) (`bindings.lua`)
-- `process_sticks()` — deadzone, cross-gate, ring, trigger processing (`sticks.lua`)
+- `process_sticks()` — deadzone, cross-gate, ring, trigger processing, virtual-controller axis forwarding (`sticks.lua`)
 - `process_touchpad()` — touchpad zone button detection (`sticks.lua`)
 - `cleanup_controller()` — stick/trigger/touchpad state cleanup on disconnect (`sticks.lua`)
 - `process_gyro()` — four gyro spaces, deadzone, calibration, enable/disable, acceleration curves (`gyro.lua`)
@@ -148,7 +150,7 @@ Available from the REPL or from any config:
 
 | Function | Description |
 |----------|-------------|
-| `reset()` | Clear all bindings, gyro state, stick state, config globals, and release all held keys. Re-runs the DSL to reset all Lua-side state. Gyro calibration bias (`_gyro_bias_x/y/z`) is preserved — use `gyro_calibrate_reset()` to clear it. |
+| `reset()` | Clear all bindings, gyro state, stick state, trigger state, config globals, and release all held keys. Re-runs the DSL to reset all Lua-side state. Gyro calibration bias (`_gyro_bias_x/y/z`) is preserved — use `gyro_calibrate_reset()` to clear it. |
 | `reload()` | Same as `reset()`, then re-loads the CLI config file from disk. No-op if no config was given at launch. |
 
 ```lua
@@ -255,13 +257,24 @@ See `src/lua/sticks.lua` for implementation.
 
 See [docs/sticks.md](docs/sticks.md#triggers) for trigger usage and configuration.
 
-Internally: analog triggers (SDL axes 105/106) are handled by `TriggerTracker` in `sticks.lua`. State tracked per controller instance, crosses threshold → generates `ButtonDown`/`ButtonUp` events → routed through `handle_btn_down`/`handle_btn_up`. Debounced at 50ms.
+Config lives in the `triggers` table (`mode`, `threshold`, per-trigger `left`/`right` overrides, deep-merged like `sticks`). `mode = "binary"` (default) is the threshold behavior; `mode = "virtual"` forwards the analog value (0–255) to the virtual controller and emits no press events.
+
+Internally: analog triggers (SDL axes 105/106) are processed in `sticks.lua` (`trigger_cfg`). Binary mode tracks state per controller instance, crosses threshold → generates `ButtonDown`/`ButtonUp` events → routed through `handle_btn_down`/`handle_btn_up`. Debounced at 50ms.
 
 ## Output Devices (output_devices.rs)
 
-- `OutputDevices` wraps optional `VirtualMouse` + `VirtualKeyboard`
-- `apply(key, press)` dispatches keyboard keys and mouse buttons (`left_mouse`, `right_mouse`, `middle_mouse`)
-- `synchronize_all()` calls uinput sync on both devices each frame
+- `OutputDevices` wraps optional `VirtualMouse` + `VirtualKeyboard` + `VirtualPad`
+- `apply(key, press)` dispatches keyboard keys and mouse buttons (`left_mouse`, `right_mouse`, `middle_mouse`); `"pad:"`-prefixed keys go to the virtual controller
+- `set_pad_axes(...)` forwards the stick/trigger axes returned by `process_sticks`
+- `synchronize_all()` calls uinput sync on all devices each frame
+
+### Virtual controller (pad_linux.rs)
+
+- uinput Xbox 360 pad named `Moonglide Controller` with vendor/product/version `0x045e/0x028e/0x0114`
+- buttons via `GamePad`, d-pad via `DPad` (the crate exposes no hat axes), sticks on `ABS_X/Y/RX/RY` (−32768..32767), triggers on `ABS_Z/RZ` (0..255)
+- created at startup like the mouse/keyboard; SDL reports the mapped name "Xbox 360 Controller" for it, so `ControllerManager` skips it by descriptor fingerprint (15 buttons / 6 axes / no hat — a real 360 pad has 11 buttons) and it can never feed back as input
+- `con.*` refs used as actions resolve to `"pad:<name>"` (see [docs/bindings.md](docs/bindings.md))
+- Linux only; `pad_windows.rs` is a no-op stub
 
 ## Stick Configuration
 
@@ -269,8 +282,7 @@ Config read by Lua each frame via the `sticks` table (no Rust atomics — just L
 
 | Lua Global | Default | Docs |
 |---|---|---|
-| `sticks.mode` | `"movement"` | [sticks.md](docs/sticks.md) |
-| `trigger_threshold` | 3000 | — |
+| `sticks.mode` | `"movement"` | [sticks.md](docs/sticks.md) — `"movement"` or `"virtual"` (forward to the virtual controller) |
 | `instant_press_time` | 40 | — |
 | `hold_press_time` | 400 | [bindings.md](docs/bindings.md) |
 | `double_press_window` | 200 | [bindings.md](docs/bindings.md) |
@@ -287,6 +299,17 @@ Config read by Lua each frame via the `sticks` table (no Rust atomics — just L
 | `sticks.right.ring_position` | 0.8 | [sticks.md](docs/sticks.md) |
 
 `log_level` is the only Rust-side global stored in an `AtomicU8`, re-read from Lua on REPL commands. All others are read by Lua directly each frame — no Rust involvement.
+
+## Trigger Configuration
+
+Config read by Lua each frame via the `triggers` table (deep-merged like `sticks`; per-trigger overrides via `triggers.left.*` / `triggers.right.*`):
+
+| Lua Global | Default | Docs |
+|---|---|---|
+| `triggers.mode` | `"binary"` | [sticks.md](docs/sticks.md#triggers) — `"binary"` or `"virtual"` (forward analog to the virtual controller) |
+| `triggers.threshold` | 3000 | [sticks.md](docs/sticks.md#triggers) — axis value that counts as pressed (binary mode) |
+| `triggers.left.mode`, `triggers.left.threshold` | — | per-trigger overrides |
+| `triggers.right.mode`, `triggers.right.threshold` | — | per-trigger overrides |
 
 ## Gyro Config (gyro {}) Fields
 

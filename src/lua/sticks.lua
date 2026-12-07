@@ -33,14 +33,18 @@ local function apply_circular(s, inner, outer)
 	if len == 0 then return end
 	if len < inner then
 		s.x = 0; s.y = 0
-	elseif len > outer then
-		local scale = outer / len
-		s.x = s.x * scale; s.y = s.y * scale
-	else
-		local mapped = (len - inner) / (outer - inner)
-		local scale = mapped / len
-		s.x = s.x * scale; s.y = s.y * scale
+		return
 	end
+	-- [inner, outer] -> [0, 1]; past outer stays at full (no scaling back down)
+	local span = outer - inner
+	local mapped = 1
+	if span > 0 then
+		mapped = (len - inner) / span
+		if mapped > 1 then mapped = 1 end
+	end
+	local scale = mapped / len
+	s.x = s.x * scale
+	s.y = s.y * scale
 end
 
 -- scalar → circular (JSM-style); {h, v} table → per-axis cross/square
@@ -69,6 +73,7 @@ end
 local stick_state = {}
 local trigger_state = {}
 local trigger_last_time = {}
+local warned_nonuniform = {}
 
 -- stick processing config: global defaults with per-stick overrides.
 -- `sticks = { ... }` (global rebind) deep-merges into the defaults, so
@@ -81,6 +86,13 @@ local default_sticks = {
 	inner_deadzone = 0.15,
 	outer_deadzone = 1.0,
 	ring_position = 0.8,
+	left = {},
+	right = {},
+}
+
+local default_triggers = {
+	mode = "binary",
+	threshold = 3000,
 	left = {},
 	right = {},
 }
@@ -119,8 +131,10 @@ local function install_config_global(defaults, key)
 end
 
 install_config_global(default_sticks, "sticks")
+install_config_global(default_triggers, "triggers")
 
 local DEFAULT_MODE = "movement"
+local DEFAULT_TRIGGER_MODE = "binary"
 local DEFAULT_TRIGGER_THRESHOLD = 3000
 local DEFAULT_DIAGONAL_ANGLE = 22.5
 local DEFAULT_INNER_DEADZONE = 0.15
@@ -137,10 +151,21 @@ local function stick_cfg(which, field, default)
 	return default
 end
 
+-- resolve a trigger setting: per-trigger override -> global -> default
+local function trigger_cfg(which, field, default)
+	local per = triggers[which]
+	local v = per and per[field]
+	if v ~= nil then return v end
+	v = triggers[field]
+	if v ~= nil then return v end
+	return default
+end
+
 function process_sticks(which, lx, ly, rx, ry, lt, rt)
 	local mode_l = stick_cfg("left", "mode", DEFAULT_MODE)
 	local mode_r = stick_cfg("right", "mode", DEFAULT_MODE)
-	if mode_l ~= "movement" or mode_r ~= "movement" then
+	if (mode_l ~= "movement" and mode_l ~= "virtual")
+		or (mode_r ~= "movement" and mode_r ~= "virtual") then
 		error(string.format("invalid stick mode: %s / %s", tostring(mode_l), tostring(mode_r)))
 	end
 
@@ -153,7 +178,35 @@ function process_sticks(which, lx, ly, rx, ry, lt, rt)
 	local outer_r = stick_cfg("right", "outer_deadzone", DEFAULT_OUTER_DEADZONE)
 	local diag_r = stick_cfg("right", "diagonal_angle", DEFAULT_DIAGONAL_ANGLE)
 	local ring_r = stick_cfg("right", "ring_position", DEFAULT_RING_POSITION)
-	local trigger_threshold = trigger_threshold or DEFAULT_TRIGGER_THRESHOLD
+
+	local trigger_mode_l = trigger_cfg("left", "mode", DEFAULT_TRIGGER_MODE)
+	local trigger_mode_r = trigger_cfg("right", "mode", DEFAULT_TRIGGER_MODE)
+	if (trigger_mode_l ~= "binary" and trigger_mode_l ~= "virtual")
+		or (trigger_mode_r ~= "binary" and trigger_mode_r ~= "virtual") then
+		error(string.format("invalid trigger mode: %s / %s", tostring(trigger_mode_l), tostring(trigger_mode_r)))
+	end
+	local threshold_l = tonumber(trigger_cfg("left", "threshold", DEFAULT_TRIGGER_THRESHOLD))
+	local threshold_r = tonumber(trigger_cfg("right", "threshold", DEFAULT_TRIGGER_THRESHOLD))
+	if not threshold_l or not threshold_r then
+		error(string.format("invalid trigger threshold: %s / %s",
+			tostring(trigger_cfg("left", "threshold", DEFAULT_TRIGGER_THRESHOLD)),
+			tostring(trigger_cfg("right", "threshold", DEFAULT_TRIGGER_THRESHOLD))))
+	end
+
+	-- virtual sticks need a scalar deadzone; per-axis {h, v} tables warn once
+	-- and fall back to the horizontal value
+	local function scalar_inner(side, mode, val)
+		if mode ~= "virtual" or type(val) ~= "table" then return val end
+		if not warned_nonuniform[side] then
+			warned_nonuniform[side] = true
+			_warn(string.format(
+				"sticks.%s.inner_deadzone: non-uniform deadzone is not supported in virtual mode; using %s",
+				side, tostring(val[1] or DEFAULT_INNER_DEADZONE)))
+		end
+		return val[1] or DEFAULT_INNER_DEADZONE
+	end
+	inner_l = scalar_inner("left", mode_l, inner_l)
+	inner_r = scalar_inner("right", mode_r, inner_r)
 
 	local nl = { x = lx / MAX_AXIS, y = ly / MAX_AXIS }
 	local nr = { x = rx / MAX_AXIS, y = ry / MAX_AXIS }
@@ -167,8 +220,12 @@ function process_sticks(which, lx, ly, rx, ry, lt, rt)
 	apply_deadzone(nr, inner_r, inner_r, ro)
 
 	local current = {}
-	cross_gate(nl.x, nl.y, "left_stick", current, diag_l)
-	cross_gate(nr.x, nr.y, "right_stick", current, diag_r)
+	if mode_l ~= "virtual" then
+		cross_gate(nl.x, nl.y, "left_stick", current, diag_l)
+	end
+	if mode_r ~= "virtual" then
+		cross_gate(nr.x, nr.y, "right_stick", current, diag_r)
+	end
 
 	local llen = ((lx / MAX_AXIS) ^ 2 + (ly / MAX_AXIS) ^ 2) ^ 0.5
 	local rlen = ((rx / MAX_AXIS) ^ 2 + (ry / MAX_AXIS) ^ 2) ^ 0.5
@@ -190,32 +247,61 @@ function process_sticks(which, lx, ly, rx, ry, lt, rt)
 		if not current[k] then released[#released + 1] = k end
 	end
 
+	-- virtual controller axes (Lua space: stick Y positive = up); only axes in
+	-- virtual mode are present so other modes never clobber explicit pad outputs
+	local pad = {}
+	if mode_l == "virtual" then
+		pad.lx = nl.x * MAX_AXIS
+		pad.ly = nl.y * MAX_AXIS
+	end
+	if mode_r == "virtual" then
+		pad.rx = nr.x * MAX_AXIS
+		pad.ry = nr.y * MAX_AXIS
+	end
+
 	-- trigger processing
-	local thresh = trigger_threshold
 	local t = trigger_state[which] or { lt = false, rt = false }
 	local now = _now()
 	local tl = trigger_last_time[which] or {}
 	tl.lt = tl.lt or 0
 	tl.rt = tl.rt or 0
 
-	if lt > thresh and not t.lt and (now - tl.lt) > 0.05 then
-		t.lt = true; tl.lt = now
-		pressed[#pressed + 1] = "left_trigger"
-	elseif lt <= thresh and t.lt and (now - tl.lt) > 0.05 then
-		t.lt = false; tl.lt = now
-		released[#released + 1] = "left_trigger"
+	if trigger_mode_l == "virtual" then
+		pad.lt = lt / MAX_AXIS * 255
+		-- drop any stale binary press for bindings when switching modes
+		if t.lt then
+			t.lt = false
+			released[#released + 1] = "left_trigger"
+		end
+	else
+		if lt > threshold_l and not t.lt and (now - tl.lt) > 0.05 then
+			t.lt = true; tl.lt = now
+			pressed[#pressed + 1] = "left_trigger"
+		elseif lt <= threshold_l and t.lt and (now - tl.lt) > 0.05 then
+			t.lt = false; tl.lt = now
+			released[#released + 1] = "left_trigger"
+		end
 	end
-	if rt > thresh and not t.rt and (now - tl.rt) > 0.05 then
-		t.rt = true; tl.rt = now
-		pressed[#pressed + 1] = "right_trigger"
-	elseif rt <= thresh and t.rt and (now - tl.rt) > 0.05 then
-		t.rt = false; tl.rt = now
-		released[#released + 1] = "right_trigger"
+
+	if trigger_mode_r == "virtual" then
+		pad.rt = rt / MAX_AXIS * 255
+		if t.rt then
+			t.rt = false
+			released[#released + 1] = "right_trigger"
+		end
+	else
+		if rt > threshold_r and not t.rt and (now - tl.rt) > 0.05 then
+			t.rt = true; tl.rt = now
+			pressed[#pressed + 1] = "right_trigger"
+		elseif rt <= threshold_r and t.rt and (now - tl.rt) > 0.05 then
+			t.rt = false; tl.rt = now
+			released[#released + 1] = "right_trigger"
+		end
 	end
 	trigger_state[which] = t
 	trigger_last_time[which] = tl
 
-	return { pressed = pressed, released = released }
+	return { pressed = pressed, released = released, pad = pad }
 end
 
 local prev_touchpad_zones = {}
